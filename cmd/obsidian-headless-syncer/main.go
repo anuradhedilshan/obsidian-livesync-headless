@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -267,7 +268,23 @@ func newRootCmd() *cobra.Command {
 			if pass == "" {
 				pass = cfg.Crypto.Passphrase
 			}
-			if err := config.DecodeSetupURI(args[0], pass, cfg); err != nil {
+			if pass == "" {
+				pass = os.Getenv("LIVESYNC_URI_PASSPHRASE")
+			}
+			err = config.DecodeSetupURI(args[0], pass, cfg)
+			if err != nil && pass == "" {
+				if fi, stErr := os.Stdin.Stat(); stErr == nil && (fi.Mode()&os.ModeCharDevice) != 0 {
+					fmt.Fprint(os.Stderr, "Setup URI is encrypted. Enter Setup URI passphrase: ")
+					line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+					pass = strings.TrimRight(line, "\r\n")
+					if pass != "" {
+						err = config.DecodeSetupURI(args[0], pass, cfg)
+					}
+				} else {
+					return fmt.Errorf("setup URI is encrypted; pass --uri-passphrase \"...\" or set LIVESYNC_URI_PASSPHRASE: %w", err)
+				}
+			}
+			if err != nil {
 				return err
 			}
 			if err := cfg.Validate(); err != nil {
