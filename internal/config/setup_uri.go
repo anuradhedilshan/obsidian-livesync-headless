@@ -65,16 +65,25 @@ func DecodeSetupURI(uri, uriPassphrase string, cfg *Config) error {
 	case isPlainBase64JSON(trimmed):
 		plainJSON, _ = decodeBase64JSON(trimmed)
 	case strings.HasPrefix(encrypted, crypto.HKDFSaltedEncryptedPrefix):
-		// Try persistent passphrase first, then current 7-day UTC ephemeral window.
+		// Try persistent passphrase first, then current and adjacent 7-day UTC ephemeral windows.
 		if p, err1 := crypto.DecryptEphemeralHKDF(encrypted, uriPassphrase); err1 == nil {
 			plainJSON = p
 		} else {
-			ephemeralPass := ephemeralSetupURIPassphrase(uriPassphrase, time.Now().UTC())
-			p2, err2 := crypto.DecryptEphemeralHKDF(encrypted, ephemeralPass)
-			if err2 != nil {
+			now := time.Now().UTC()
+			decrypted := ""
+			ok := false
+			for _, offset := range []time.Duration{0, -7 * 24 * time.Hour, 7 * 24 * time.Hour} {
+				ephemeralPass := ephemeralSetupURIPassphrase(uriPassphrase, now.Add(offset))
+				if p2, err2 := crypto.DecryptEphemeralHKDF(encrypted, ephemeralPass); err2 == nil {
+					decrypted = p2
+					ok = true
+					break
+				}
+			}
+			if !ok {
 				return fmt.Errorf("decrypt setup URI (persistent & time-bound): %w", err1)
 			}
-			plainJSON = p2
+			plainJSON = decrypted
 		}
 	case strings.HasPrefix(encrypted, crypto.HKDFEncryptedPrefix):
 		return errors.New("unsalted HKDF setup URI requires PBKDF2 salt; use %$ or V1 setup URI")
