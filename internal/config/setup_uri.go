@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -57,7 +58,12 @@ func DecodeSetupURI(uri, uriPassphrase string, cfg *Config) error {
 	}
 
 	var plainJSON string
+	trimmed := strings.TrimSpace(encrypted)
 	switch {
+	case strings.HasPrefix(trimmed, "{"):
+		plainJSON = trimmed
+	case isPlainBase64JSON(trimmed):
+		plainJSON, _ = decodeBase64JSON(trimmed)
 	case strings.HasPrefix(encrypted, crypto.HKDFSaltedEncryptedPrefix):
 		// Try persistent passphrase first, then current 7-day UTC ephemeral window.
 		if p, err1 := crypto.DecryptEphemeralHKDF(encrypted, uriPassphrase); err1 == nil {
@@ -147,4 +153,29 @@ func ephemeralSetupURIPassphrase(passphrase string, now time.Time) string {
 	window := now.UnixMilli() / sevenDaysMs
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", passphrase, window)))
 	return hex.EncodeToString(sum[:])
+}
+
+func isPlainBase64JSON(s string) bool {
+	_, ok := decodeBase64JSON(s)
+	return ok
+}
+
+func decodeBase64JSON(s string) (string, bool) {
+	encodings := []*base64.Encoding{
+		base64.StdEncoding,
+		base64.RawStdEncoding,
+		base64.URLEncoding,
+		base64.RawURLEncoding,
+	}
+	for _, enc := range encodings {
+		b, err := enc.DecodeString(s)
+		if err != nil {
+			continue
+		}
+		dec := strings.TrimSpace(string(b))
+		if strings.HasPrefix(dec, "{") && json.Valid([]byte(dec)) {
+			return dec, true
+		}
+	}
+	return "", false
 }
