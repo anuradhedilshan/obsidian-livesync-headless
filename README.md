@@ -1,5 +1,7 @@
 # obsidian-headless-syncer
 
+[![Release](https://github.com/anuradhedilshan/obsidian-livesync-headless/actions/workflows/release.yml/badge.svg)](https://github.com/anuradhedilshan/obsidian-livesync-headless/actions/workflows/release.yml)
+
 > **Port Notice:** This project is a standalone headless Go port/implementation of the S3/R2 Journal Sync, chunking, and E2EE protocol from **[Obsidian Self-Hosted LiveSync (`obsidian-livesync`)](https://github.com/vrtmrz/obsidian-livesync)**.
 
 A standalone, zero-CGo Go CLI, background sync service, **Web Vault Board (`/obsidian/`)**, and **MCP (Model Context Protocol) server** with **OAuth 2.1 + PKCE** for **Obsidian Self-Hosted LiveSync** over **S3-compatible Object Storage** (Cloudflare R2, MinIO, AWS S3).
