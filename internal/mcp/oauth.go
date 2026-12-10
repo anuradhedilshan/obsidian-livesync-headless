@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -42,6 +43,11 @@ type oauthTokenClaims struct {
 	Exp  int64  `json:"exp"`
 }
 
+type loginFailEntry struct {
+	Count        int
+	BlockedUntil time.Time
+}
+
 type oauthManager struct {
 	db        *store.DB
 	getConfig func() *config.Config
@@ -49,6 +55,7 @@ type oauthManager struct {
 	mu      sync.Mutex
 	clients map[string]oauthClient
 	codes   map[string]authCodeEntry
+	fails   map[string]loginFailEntry
 	randKey []byte
 }
 
@@ -60,6 +67,7 @@ func newOAuthManager(db *store.DB, getCfg func() *config.Config) *oauthManager {
 		getConfig: getCfg,
 		clients:   make(map[string]oauthClient),
 		codes:     make(map[string]authCodeEntry),
+		fails:     make(map[string]loginFailEntry),
 		randKey:   rk,
 	}
 }
@@ -88,7 +96,10 @@ func (o *oauthManager) baseURL(r *http.Request) string {
 	}
 	scheme := "http"
 	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-		scheme = strings.Split(proto, ",")[0]
+		p := strings.ToLower(strings.TrimSpace(strings.Split(proto, ",")[0]))
+		if p == "https" || p == "http" {
+			scheme = p
+		}
 	} else if r.TLS != nil {
 		scheme = "https"
 	}
@@ -105,6 +116,91 @@ func (o *oauthManager) checkPassword(input string) bool {
 		return true
 	}
 	return len(input) == len(want) && subtle.ConstantTimeCompare([]byte(input), []byte(want)) == 1
+}
+
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		return strings.TrimSpace(strings.Split(xff, ",")[0])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func isHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	return strings.EqualFold(proto, "https")
+}
+
+func (o *oauthManager) checkPasswordWithRateLimit(r *http.Request, input string) (ok bool, blocked bool) {
+	ip := clientIP(r)
+	now := time.Now()
+
+	o.mu.Lock()
+	entry := o.fails[ip]
+	if now.Before(entry.BlockedUntil) {
+		o.mu.Unlock()
+		return false, true
+	}
+	o.mu.Unlock()
+
+	if o.checkPassword(input) {
+		o.mu.Lock()
+		delete(o.fails, ip)
+		o.mu.Unlock()
+		return true, false
+	}
+
+	o.mu.Lock()
+	entry.Count++
+	if entry.Count >= 10 {
+		entry.BlockedUntil = now.Add(60 * time.Second)
+		entry.Count = 0
+	}
+	o.fails[ip] = entry
+	o.mu.Unlock()
+	return false, false
+}
+
+func isSafeRedirectURI(rawURI string) bool {
+	u, err := url.Parse(rawURI)
+	if err != nil || u.Scheme == "" {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "javascript", "data", "vbscript", "file":
+		return false
+	case "http", "https":
+		return u.Host != ""
+	default:
+		return true
+	}
+}
+
+func (o *oauthManager) validateRedirectURI(clientID, rawURI string) error {
+	if rawURI == "" || !isSafeRedirectURI(rawURI) {
+		return errors.New("invalid redirect_uri")
+	}
+	if clientID == "" {
+		return nil
+	}
+	o.mu.Lock()
+	c, exists := o.clients[clientID]
+	o.mu.Unlock()
+	if exists {
+		for _, allowed := range c.RedirectURIs {
+			if allowed == rawURI {
+				return nil
+			}
+		}
+		return errors.New("redirect_uri does not match registered client")
+	}
+	return nil
 }
 
 func (o *oauthManager) signToken(sub, kind string, ttl time.Duration) (string, error) {
@@ -227,6 +323,12 @@ func (o *oauthManager) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_redirect_uri"})
 		return
 	}
+	for _, ru := range req.RedirectURIs {
+		if !isSafeRedirectURI(ru) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_redirect_uri"})
+			return
+		}
+	}
 	cid := "mcp_" + randomHex(12)
 	c := oauthClient{
 		ClientID:     cid,
@@ -234,6 +336,11 @@ func (o *oauthManager) handleRegister(w http.ResponseWriter, r *http.Request) {
 		RedirectURIs: req.RedirectURIs,
 	}
 	o.mu.Lock()
+	if len(o.clients) >= 1000 {
+		o.mu.Unlock()
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_clients"})
+		return
+	}
 	o.clients[cid] = c
 	o.mu.Unlock()
 
@@ -260,30 +367,40 @@ func (o *oauthManager) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	challengeMethod := q.Get("code_challenge_method")
 	scope := q.Get("scope")
 
-	if redirectURI == "" {
-		http.Error(w, "missing redirect_uri", http.StatusBadRequest)
+	if err := o.validateRedirectURI(clientID, redirectURI); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if challengeMethod != "" && challengeMethod != "S256" {
-		http.Error(w, "only S256 code_challenge_method is supported", http.StatusBadRequest)
+	if codeChallenge == "" || challengeMethod != "S256" {
+		http.Error(w, "PKCE S256 code_challenge is required", http.StatusBadRequest)
 		return
 	}
 
 	errMsg := ""
 	if r.Method == http.MethodPost {
 		pw := r.FormValue("password")
-		if !o.checkPassword(pw) {
+		ok, blocked := o.checkPasswordWithRateLimit(r, pw)
+		if blocked {
+			w.WriteHeader(http.StatusTooManyRequests)
+			errMsg = "Too many failed attempts. Try again in 60 seconds."
+		} else if !ok {
 			errMsg = "Invalid password. Use your MCP auth token / password."
 		} else {
 			code := randomHex(24)
+			now := time.Now()
 			o.mu.Lock()
+			for k, v := range o.codes {
+				if now.After(v.ExpiresAt) {
+					delete(o.codes, k)
+				}
+			}
 			o.codes[code] = authCodeEntry{
 				ClientID:            clientID,
 				RedirectURI:         redirectURI,
 				CodeChallenge:       codeChallenge,
 				CodeChallengeMethod: "S256",
 				Scope:               scope,
-				ExpiresAt:           time.Now().Add(5 * time.Minute),
+				ExpiresAt:           now.Add(5 * time.Minute),
 			}
 			o.mu.Unlock()
 
@@ -405,19 +522,25 @@ func (o *oauthManager) handleUI(w http.ResponseWriter, r *http.Request) {
 		action := r.FormValue("action")
 		switch action {
 		case "login":
-			if o.checkPassword(r.FormValue("password")) {
+			ok, blocked := o.checkPasswordWithRateLimit(r, r.FormValue("password"))
+			if blocked {
+				w.WriteHeader(http.StatusTooManyRequests)
+				errMsg = "Too many failed attempts. Try again in 60 seconds."
+			} else if ok {
 				sess, _ := o.signToken("admin", "session", 12*time.Hour)
 				http.SetCookie(w, &http.Cookie{
 					Name:     cookieName,
 					Value:    sess,
 					Path:     "/",
 					HttpOnly: true,
+					Secure:   isHTTPS(r),
 					SameSite: http.SameSiteLaxMode,
 				})
 				http.Redirect(w, r, r.URL.Path, http.StatusFound)
 				return
+			} else {
+				errMsg = "Invalid password."
 			}
-			errMsg = "Invalid password."
 		case "logout":
 			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
 			http.Redirect(w, r, r.URL.Path, http.StatusFound)

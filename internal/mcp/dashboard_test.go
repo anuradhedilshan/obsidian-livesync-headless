@@ -154,4 +154,21 @@ func TestObsidianDashboardFlow(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on delete, got %d %s", rec.Code, rec.Body.String())
 	}
+
+	// 13. HTTPS X-Forwarded-Proto sets Secure cookie, and dashboard HTML avoids inline onclick wikilink XSS
+	req = httptest.NewRequest(http.MethodPost, "/obsidian/login", strings.NewReader(loginForm.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("expected 302 on HTTPS login, got %d", rec.Code)
+	}
+	httpsCookies := rec.Result().Cookies()
+	if len(httpsCookies) == 0 || !httpsCookies[0].Secure {
+		t.Fatalf("expected Secure flag on session cookie over HTTPS")
+	}
+	if strings.Contains(dashboardAppHTML, `onclick="openWikilink`) {
+		t.Fatalf("dashboard HTML must not use inline onclick for wikilinks")
+	}
 }

@@ -311,3 +311,60 @@ func TestOAuthWebUIPersonalTokens(t *testing.T) {
 		t.Fatalf("expected revoked personal token to return 401, got %d", rec.Code)
 	}
 }
+
+func TestOAuthSecurityHardening(t *testing.T) {
+	h := newTestOAuthHandler(t)
+
+	// 1. Reject javascript: redirect URI during registration
+	req := httptest.NewRequest(http.MethodPost, "/oauth/register", strings.NewReader(`{"client_name":"evil","redirect_uris":["javascript:alert(1)"]}`))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for javascript: redirect_uri, got %d", rec.Code)
+	}
+
+	// 2. Register legitimate client, then reject unregistered redirect_uri on /oauth/authorize
+	req = httptest.NewRequest(http.MethodPost, "/oauth/register", strings.NewReader(`{"client_name":"good","redirect_uris":["http://127.0.0.1:9999/cb"]}`))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", rec.Code)
+	}
+	var reg struct {
+		ClientID string `json:"client_id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &reg)
+
+	req = httptest.NewRequest(http.MethodGet, "/oauth/authorize?client_id="+reg.ClientID+"&redirect_uri=https://evil.example/cb&code_challenge=abc&code_challenge_method=S256", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for mismatched redirect_uri, got %d", rec.Code)
+	}
+
+	// 3. Reject missing PKCE code_challenge
+	req = httptest.NewRequest(http.MethodGet, "/oauth/authorize?client_id="+reg.ClientID+"&redirect_uri=http://127.0.0.1:9999/cb", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when code_challenge is missing, got %d", rec.Code)
+	}
+
+	// 4. Rate-limit repeated failed logins from same IP -> 429
+	badForm := url.Values{"action": {"login"}, "password": {"wrong"}}
+	for i := 0; i < 10; i++ {
+		req = httptest.NewRequest(http.MethodPost, "/oauth/ui", strings.NewReader(badForm.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "203.0.113.10:12345"
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/oauth/ui", strings.NewReader(badForm.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.RemoteAddr = "203.0.113.10:12345"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after 10 failed logins, got %d", rec.Code)
+	}
+}

@@ -79,13 +79,21 @@ func (s *Server) handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
-	if s.oauth.checkPassword(r.FormValue("password")) {
+	ok, blocked := s.oauth.checkPasswordWithRateLimit(r, r.FormValue("password"))
+	if blocked {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusTooManyRequests)
+		fmt.Fprintf(w, dashboardLoginHTML, renderErrorBanner("Too many failed attempts. Try again in 60 seconds."))
+		return
+	}
+	if ok {
 		sess, _ := s.oauth.signToken("admin", "session", 12*time.Hour)
 		http.SetCookie(w, &http.Cookie{
 			Name:     dashboardSessionCookie,
 			Value:    sess,
 			Path:     "/",
 			HttpOnly: true,
+			Secure:   isHTTPS(r),
 			SameSite: http.SameSiteLaxMode,
 		})
 		http.Redirect(w, r, "/obsidian/", http.StatusFound)
@@ -781,8 +789,8 @@ function renderPreview() {
     s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) =>
-      '<span class="wikilink" onclick="openWikilink(\'' + esc(target).replace(/'/g,"\\'") + '\')">' + (alias || target) + '</span>');
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      '<span class="wikilink" data-target="' + target + '">' + (alias || target) + '</span>');
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     return s;
   };
   for (const line of lines) {
@@ -818,6 +826,10 @@ function openWikilink(target) {
   if (match) openNote(match.path);
   else toast('Note not found: ' + target);
 }
+document.getElementById('panePreview').addEventListener('click', e => {
+  const wl = e.target.closest('.wikilink');
+  if (wl && wl.dataset.target) openWikilink(wl.dataset.target);
+});
 
 async function loadStatus() {
   const data = await api('/obsidian/api/status');
