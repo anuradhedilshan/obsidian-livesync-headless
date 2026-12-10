@@ -1,0 +1,8 @@
+temp/
+vault/
+data/
+zeroclaw-data/
+.git/
+*.db
+*.db-wal
+*.db-shm

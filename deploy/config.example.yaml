@@ -1,0 +1,47 @@
+# Example configuration for obsidian-headless-syncer
+# Place at /etc/obsidian-headless-syncer/config.yaml or ./data/config.yaml
+
+vault_dir: /var/lib/obsidian-headless-syncer/vault
+db_path: /var/lib/obsidian-headless-syncer/data/metadata.db
+
+# Option A: LiveSync Setup URI (recommended; encrypted with uri_passphrase)
+# setup_uri: "obsidian://setuplivesync?settings=..."
+# uri_passphrase: "your-setup-uri-passphrase"
+
+# Option B: Explicit S3 / Cloudflare R2 credentials
+s3:
+  endpoint: "https://<account-id>.r2.cloudflarestorage.com"
+  region: "auto"
+  bucket: "my-obsidian-vault"
+  prefix: ""
+  access_key: "YOUR_ACCESS_KEY"
+  secret_key: "YOUR_SECRET_KEY"
+  use_path_style: false
+
+crypto:
+  passphrase: "your-e2ee-passphrase"
+  encrypt: true
+  use_hkdf: true
+  chunk_split_mode: "v3-rabin-karp"
+
+sync:
+  sequence: "pull-then-push"    # pull-then-push | push-then-pull | pull-only | push-only
+  pull_interval: 30s
+  push_interval: 15s
+  watch_fs: true
+  push_on_fs_event: true
+  push_on_mcp_write: true
+  pull_before_mcp_read: false
+  debounce: 2s
+  conflict_policy: "auto-merge" # auto-merge | keep-both | remote-wins | local-wins
+  sync_hidden: false
+  sync_customisations: false
+
+mcp:
+  enabled: true
+  addr: "127.0.0.1:8765"
+  auth_token: "replace-with-strong-secret"
+  oauth_enabled: true
+  oauth_issuer: ""              # Optional public base URL (e.g. https://notes.example.com)
+  oauth_password: ""            # Defaults to auth_token if empty
+  allow_config_write: true

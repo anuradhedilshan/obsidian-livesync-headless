@@ -1,0 +1,52 @@
+version: 2
+
+project_name: obsidian-headless-syncer
+
+before:
+  hooks:
+    - go mod tidy
+    - go test -race ./cmd/... ./internal/...
+
+builds:
+  - id: obsidian-headless-syncer
+    main: ./cmd/obsidian-headless-syncer
+    binary: obsidian-headless-syncer
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.Date}}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - docs/*
+      - deploy/**/*
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"

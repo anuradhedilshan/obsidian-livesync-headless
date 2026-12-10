@@ -1,0 +1,38 @@
+services:
+  obsidian-headless-syncer:
+    build: .
+    container_name: obsidian-headless-syncer
+    restart: unless-stopped
+    ports:
+      - "42617:42617" # MCP HTTP/SSE, OAuth 2.1, /obsidian/ Vault Board, /healthz
+    environment:
+      # Option A (Recommended): 1-line Setup URI exported from Obsidian LiveSync
+      LIVESYNC_SETUP_URI: "${LIVESYNC_SETUP_URI:-}"
+      LIVESYNC_URI_PASSPHRASE: "${LIVESYNC_URI_PASSPHRASE:-}"
+
+      # Option B: Explicit S3 / Cloudflare R2 credentials
+      # LIVESYNC_S3_ENDPOINT: "https://<account-id>.r2.cloudflarestorage.com"
+      # LIVESYNC_S3_REGION: "auto"
+      # LIVESYNC_S3_BUCKET: "my-obsidian-vault"
+      # LIVESYNC_S3_ACCESS_KEY: "..."
+      # LIVESYNC_S3_SECRET_KEY: "..."
+      # LIVESYNC_PASSPHRASE: "..."
+
+      LIVESYNC_VAULT_DIR: "/app/vault"
+      LIVESYNC_DB_PATH: "/app/data/metadata.db"
+      LIVESYNC_SYNC_SEQUENCE: "pull-then-push"
+      LIVESYNC_PULL_INTERVAL: "30s"
+      LIVESYNC_PUSH_INTERVAL: "15s"
+      LIVESYNC_WATCH_FS: "true"
+      LIVESYNC_PUSH_ON_FS_EVENT: "true"
+      LIVESYNC_PUSH_ON_MCP_WRITE: "true"
+      LIVESYNC_DEBOUNCE: "2s"
+      LIVESYNC_CONFLICT_POLICY: "auto-merge"
+      LIVESYNC_MCP_ENABLED: "true"
+      LIVESYNC_MCP_AUTH_TOKEN: "${LIVESYNC_MCP_AUTH_TOKEN:-}"
+      LIVESYNC_MCP_OAUTH: "true"
+      LIVESYNC_MCP_ALLOW_CONFIG_WRITE: "true"
+      PORT: "42617"
+    volumes:
+      - ./vault:/app/vault
+      - ./data:/app/data

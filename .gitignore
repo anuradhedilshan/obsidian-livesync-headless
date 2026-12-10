@@ -1,0 +1,17 @@
+# Runtime data, secrets, and local vault
+/data/
+/vault/
+/dist/
+/temp/
+/.agents/
+config.yaml
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+
+# Binaries
+/obsidian-headless-syncer
+*.exe

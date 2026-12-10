@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.obsidian.headless-syncer</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/obsidian-headless-syncer</string>
+    <string>daemon</string>
+    <string>--config</string>
+    <string>/Users/YOUR_USER/.config/obsidian-headless-syncer/config.yaml</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/obsidian-headless-syncer.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/obsidian-headless-syncer.err.log</string>
+</dict>
+</plist>

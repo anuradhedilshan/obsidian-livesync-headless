@@ -1,0 +1,26 @@
+setup:
+  config:
+    LIVESYNC_VAULT_DIR: /app/vault
+    LIVESYNC_DB_PATH: /app/data/metadata.db
+    LIVESYNC_SYNC_SEQUENCE: pull-then-push
+    LIVESYNC_PULL_INTERVAL: 30s
+    LIVESYNC_PUSH_INTERVAL: 15s
+    LIVESYNC_WATCH_FS: "true"
+    LIVESYNC_PUSH_ON_FS_EVENT: "true"
+    LIVESYNC_PUSH_ON_MCP_WRITE: "true"
+    LIVESYNC_DEBOUNCE: 2s
+    LIVESYNC_CONFLICT_POLICY: auto-merge
+    LIVESYNC_MCP_ENABLED: "true"
+    LIVESYNC_MCP_OAUTH: "true"
+    # Set secrets via `heroku config:set`:
+    #   LIVESYNC_SETUP_URI, LIVESYNC_URI_PASSPHRASE, LIVESYNC_MCP_AUTH_TOKEN
+
+build:
+  docker:
+    web: Dockerfile
+
+run:
+  web:
+    command:
+      - /usr/local/bin/entrypoint.sh
+    image: web
