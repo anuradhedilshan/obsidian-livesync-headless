@@ -24,9 +24,16 @@ sudo make install
 ## 2. Configure & Run in CLI Mode
 
 ### Using a LiveSync Setup URI (Recommended)
-Export the Setup URI from Obsidian LiveSync's **Copy Setup URI** button and wrap it in single quotes:
+Export the Setup URI from Obsidian LiveSync's **Copy settings as a new Setup URI** command and wrap it in single quotes. `--uri-passphrase` is optional if you exported a Time-bound or unencrypted Setup URI with an empty password (and `setup` prompts interactively if a passphrase is needed):
 
 ```bash
+# Without a Setup URI passphrase (Time-bound empty-password / plain Setup URI)
+obsidian-headless-syncer setup \
+  --vault ./vault \
+  --db ./data/metadata.db \
+  'obsidian://setuplivesync?settings=...'
+
+# With a Setup URI passphrase
 obsidian-headless-syncer setup \
   --uri-passphrase "YOUR_URI_PASSPHRASE" \
   --vault ./vault \

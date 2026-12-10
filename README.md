@@ -33,10 +33,10 @@ A standalone, zero-CGo Go CLI, background sync service, **Web Vault Board (`/obs
 # Build from source (or download a release archive from GitHub Releases)
 make build
 
-# Configure using your Obsidian LiveSync Setup URI
-./obsidian-headless-syncer setup \
-  --uri-passphrase "your-uri-passphrase" \
-  'obsidian://setuplivesync?settings=...'
+# Configure using your Obsidian LiveSync Setup URI (omit --uri-passphrase if exported with empty password)
+./obsidian-headless-syncer setup 'obsidian://setuplivesync?settings=...'
+# Or with a Setup URI passphrase:
+# ./obsidian-headless-syncer setup --uri-passphrase "your-uri-passphrase" 'obsidian://setuplivesync?settings=...'
 
 # One-shot pull / push / sync in CLI mode
 ./obsidian-headless-syncer pull
