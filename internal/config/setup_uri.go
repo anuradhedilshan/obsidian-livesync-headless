@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -158,10 +159,17 @@ func DecodeSetupURI(uri, uriPassphrase string, cfg *Config) error {
 }
 
 func ephemeralSetupURIPassphrase(passphrase string, now time.Time) string {
-	const sevenDaysMs = int64(7 * 24 * 60 * 60 * 1000)
+	const sevenDaysMs = int64(604800000)
 	window := now.UnixMilli() / sevenDaysMs
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", passphrase, window)))
-	return hex.EncodeToString(sum[:])
+	return ephemeralSetupURIPassphraseForWindow(passphrase, window)
+}
+
+func ephemeralSetupURIPassphraseForWindow(passphrase string, window int64) string {
+	hmacKey := sha256.Sum256([]byte(passphrase))
+	context := fmt.Sprintf(`["livesync/setup-uri","tb1","ephemeral",%d]`, window)
+	mac := hmac.New(sha256.New, hmacKey[:])
+	_, _ = mac.Write([]byte(context))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func isPlainBase64JSON(s string) bool {

@@ -48,4 +48,12 @@ func TestDecodeSetupURIWithoutPassphrase(t *testing.T) {
 			t.Fatalf("unexpected decoded bucket: %q", cfg.S3.Bucket)
 		}
 	})
+
+	t.Run("official time-bound Setup URI derivation vector", func(t *testing.T) {
+		got := ephemeralSetupURIPassphraseForWindow("test-passphrase", 1234)
+		want := "b39361c51f0b7bd835554db1dffbc9a540fb30789aa62bf53e39e07d1073013b"
+		if got != want {
+			t.Fatalf("ephemeralSetupURIPassphraseForWindow mismatch: got %q want %q", got, want)
+		}
+	})
 }
