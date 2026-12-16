@@ -446,18 +446,33 @@ main{flex:1;min-height:0;display:flex}
 .sidebar{width:290px;min-width:220px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column}
 .sb-top{padding:10px;border-bottom:1px solid var(--border);display:flex;gap:6px}
 .sb-top input{flex:1;background:var(--code);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:7px;font-size:.85rem}
-.sb-tools{padding:5px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:.75rem;color:var(--muted)}
+.sb-tools{padding:5px 8px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.75rem;color:var(--muted)}
+.sb-tools select{background:var(--code);border:1px solid var(--border);color:var(--muted);border-radius:5px;padding:2px 4px;font-size:.73rem;outline:0;cursor:pointer}
 button.sm{padding:2px 7px;font-size:.74rem;border-radius:5px}
 .file-list{flex:1;overflow-y:auto;padding:6px}
-.tree-folder{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:7px;cursor:pointer;font-size:.84rem;font-weight:600;color:#cbd5e1;user-select:none}
+.tree-node{display:flex;flex-direction:column}
+.tree-children{margin-left:11px;padding-left:7px;border-left:1px solid #263148}
+.tree-folder{display:flex;align-items:center;gap:5px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:.84rem;font-weight:600;color:#cbd5e1;user-select:none}
 .tree-folder:hover{background:var(--panel2)}
-.tree-chev{display:inline-block;width:12px;text-align:center;font-size:.72rem;color:var(--muted);flex-shrink:0}
+.tree-chev{width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);flex-shrink:0;transition:transform .12s ease}
+.tree-chev.open{transform:rotate(90deg)}
+.tree-icon{width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);flex-shrink:0}
 .tree-fname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tree-count{font-size:.72rem;color:var(--muted);font-weight:500}
-.file-item{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:.85rem;color:var(--text)}
+.tree-count{font-size:.71rem;color:var(--muted);font-weight:500;padding:0 3px}
+.row-actions{display:none;align-items:center;gap:2px;flex-shrink:0}
+.tree-folder:hover .row-actions,.file-item:hover .row-actions,.file-item.active .row-actions{display:inline-flex}
+.row-btn{background:transparent;color:var(--muted);padding:1px 5px;border-radius:4px;font-size:.78rem;line-height:1.2}
+.row-btn:hover{background:#334155;color:#fff}
+.file-item{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:.84rem;color:var(--text)}
 .file-item:hover{background:var(--panel2)}
 .file-item.active{background:#312e81;color:#fff}
-.file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-item.active .tree-icon{color:#c7d2fe}
+.file-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctx-menu{position:fixed;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:4px;min-width:170px;box-shadow:0 12px 32px rgba(0,0,0,.45);z-index:100;display:none}
+.ctx-item{display:flex;align-items:center;width:100%;text-align:left;background:transparent;color:var(--text);padding:6px 10px;border-radius:5px;font-size:.82rem;font-weight:500}
+.ctx-item:hover{background:var(--panel2)}
+.ctx-item.danger{color:#fca5a5}
+.ctx-sep{height:1px;background:var(--border);margin:4px 0}
 .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .dot.dirty{background:var(--warn)}
 .dot.conflict{background:var(--err)}
@@ -527,7 +542,12 @@ table.tbl th,table.tbl td{padding:8px 10px;border-bottom:1px solid var(--border)
       </div>
       <div class="sb-tools">
         <span id="fileCount">0 notes</span>
-        <div style="display:flex;gap:4px">
+        <div style="display:flex;gap:4px;align-items:center">
+          <select id="sortMode" onchange="setSortMode(this.value)" title="Sort order">
+            <option value="az">A–Z</option>
+            <option value="za">Z–A</option>
+            <option value="recent">Recent</option>
+          </select>
           <button type="button" class="ghost sm" onclick="expandAllFolders()" title="Expand all folders">Expand</button>
           <button type="button" class="ghost sm" onclick="collapseAllFolders()" title="Collapse all folders">Collapse</button>
         </div>
@@ -606,6 +626,7 @@ table.tbl th,table.tbl td{padding:8px 10px;border-bottom:1px solid var(--border)
 </main>
 
 <div id="toast" class="toast"></div>
+<div id="ctxMenu" class="ctx-menu"></div>
 
 <script>
 let allFiles = [];
@@ -613,6 +634,9 @@ let currentNote = null;
 let viewMode = 'read';
 let isDirty = false;
 let logLines = [];
+let sortMode = (() => {
+  try { return localStorage.getItem('obs_sort_mode') || 'az'; } catch (_) { return 'az'; }
+})();
 let expandedFolders = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem('obs_expanded_folders') || '[]');
@@ -621,6 +645,22 @@ let expandedFolders = (() => {
     return new Set();
   }
 })();
+
+const CHEV_SVG = '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>';
+const FOLDER_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const FOLDER_OPEN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg>';
+const FILE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+
+(function initSortSelect() {
+  const sel = document.getElementById('sortMode');
+  if (sel) sel.value = sortMode;
+})();
+
+function setSortMode(mode) {
+  sortMode = mode;
+  try { localStorage.setItem('obs_sort_mode', mode); } catch (_) {}
+  renderFileList();
+}
 
 function saveExpandedFolders() {
   try { localStorage.setItem('obs_expanded_folders', JSON.stringify([...expandedFolders])); } catch (_) {}
@@ -636,6 +676,16 @@ function expandAncestors(path) {
   saveExpandedFolders();
 }
 
+function expandSubtree(node) {
+  if (node.path) expandedFolders.add(node.path);
+  for (const k of Object.keys(node.folders)) expandSubtree(node.folders[k]);
+}
+
+function collapseSubtree(node) {
+  if (node.path) expandedFolders.delete(node.path);
+  for (const k of Object.keys(node.folders)) collapseSubtree(node.folders[k]);
+}
+
 function expandAllFolders() {
   for (const f of allFiles) expandAncestors(f.path);
   renderFileList();
@@ -646,6 +696,40 @@ function collapseAllFolders() {
   saveExpandedFolders();
   renderFileList();
 }
+
+function hideContextMenu() {
+  const m = document.getElementById('ctxMenu');
+  if (m) m.style.display = 'none';
+}
+
+function showContextMenu(e, items) {
+  e.preventDefault();
+  e.stopPropagation();
+  const m = document.getElementById('ctxMenu');
+  m.innerHTML = '';
+  for (const it of items) {
+    if (it.sep) {
+      const s = document.createElement('div');
+      s.className = 'ctx-sep';
+      m.appendChild(s);
+      continue;
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ctx-item' + (it.danger ? ' danger' : '');
+    btn.textContent = it.label;
+    btn.onclick = () => { hideContextMenu(); it.action(); };
+    m.appendChild(btn);
+  }
+  m.style.display = 'block';
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const mw = m.offsetWidth || 180, mh = m.offsetHeight || 160;
+  m.style.left = Math.min(e.clientX, vw - mw - 8) + 'px';
+  m.style.top = Math.min(e.clientY, vh - mh - 8) + 'px';
+}
+
+document.addEventListener('click', hideContextMenu);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideContextMenu(); });
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -701,54 +785,134 @@ function buildFolderTree(files) {
   return root;
 }
 
-function renderTreeNode(container, node, depth, forceExpand) {
-  const folderNames = Object.keys(node.folders).sort((a, b) => a.localeCompare(b));
+function renderTreeNode(container, node, forceExpand) {
+  const folderNames = Object.keys(node.folders).sort((a, b) =>
+    sortMode === 'za' ? b.localeCompare(a) : a.localeCompare(b)
+  );
   for (const fname of folderNames) {
     const child = node.folders[fname];
     const isOpen = forceExpand || expandedFolders.has(child.path);
+    const wrap = document.createElement('div');
+    wrap.className = 'tree-node';
+
     const hdr = document.createElement('div');
     hdr.className = 'tree-folder';
-    hdr.style.paddingLeft = (8 + depth * 14) + 'px';
-    hdr.onclick = () => {
+    const toggleFolder = () => {
       if (expandedFolders.has(child.path)) expandedFolders.delete(child.path);
       else expandedFolders.add(child.path);
       saveExpandedFolders();
       renderFileList();
     };
+    hdr.onclick = toggleFolder;
+
+    const folderMenuItems = () => [
+      { label: 'New note in "' + child.name + '"', action: () => newNote(child.path) },
+      { sep: true },
+      { label: 'Expand all inside', action: () => { expandSubtree(child); saveExpandedFolders(); renderFileList(); } },
+      { label: 'Collapse all inside', action: () => { collapseSubtree(child); saveExpandedFolders(); renderFileList(); } }
+    ];
+    hdr.oncontextmenu = (e) => showContextMenu(e, folderMenuItems());
+
     const chev = document.createElement('span');
-    chev.className = 'tree-chev';
-    chev.textContent = isOpen ? '▾' : '▸';
+    chev.className = 'tree-chev' + (isOpen ? ' open' : '');
+    chev.innerHTML = CHEV_SVG;
+
+    const icon = document.createElement('span');
+    icon.className = 'tree-icon';
+    icon.innerHTML = isOpen ? FOLDER_OPEN_SVG : FOLDER_SVG;
+
     const label = document.createElement('span');
     label.className = 'tree-fname';
     label.textContent = child.name;
+
     const cnt = document.createElement('span');
     cnt.className = 'tree-count';
     cnt.textContent = child.totalFiles;
+
+    const acts = document.createElement('span');
+    acts.className = 'row-actions';
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'row-btn';
+    addBtn.title = 'New note in ' + child.name;
+    addBtn.textContent = '+';
+    addBtn.onclick = (e) => { e.stopPropagation(); newNote(child.path); };
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'row-btn';
+    moreBtn.title = 'Folder options';
+    moreBtn.textContent = '⋯';
+    moreBtn.onclick = (e) => showContextMenu(e, folderMenuItems());
+    acts.appendChild(addBtn);
+    acts.appendChild(moreBtn);
+
     hdr.appendChild(chev);
+    hdr.appendChild(icon);
     hdr.appendChild(label);
     hdr.appendChild(cnt);
-    container.appendChild(hdr);
+    hdr.appendChild(acts);
+    wrap.appendChild(hdr);
+
     if (isOpen) {
-      renderTreeNode(container, child, depth + 1, forceExpand);
+      const children = document.createElement('div');
+      children.className = 'tree-children';
+      renderTreeNode(children, child, forceExpand);
+      wrap.appendChild(children);
     }
+    container.appendChild(wrap);
   }
-  const files = node.files.slice().sort((a, b) => a.name.localeCompare(b.name));
+
+  const files = node.files.slice().sort((a, b) => {
+    if (sortMode === 'recent') return (b.file.mtime || 0) - (a.file.mtime || 0);
+    return sortMode === 'za' ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name);
+  });
   for (const entry of files) {
     const f = entry.file;
     const row = document.createElement('div');
     row.className = 'file-item' + (currentNote && currentNote.path === f.path ? ' active' : '');
-    row.style.paddingLeft = (12 + depth * 14) + 'px';
     row.onclick = () => openNote(f.path);
+
+    const fileMenuItems = () => [
+      { label: 'Open in Read', action: () => { setMode('read'); openNote(f.path); } },
+      { label: 'Open in Edit', action: () => { setMode('edit'); openNote(f.path); } },
+      { label: 'Copy path', action: () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(f.path).then(() => toast('Copied ' + f.path));
+        else toast(f.path);
+      }},
+      { sep: true },
+      { label: 'Delete note', danger: true, action: () => deleteNoteByPath(f.path) }
+    ];
+    row.oncontextmenu = (e) => showContextMenu(e, fileMenuItems());
+
+    const icon = document.createElement('span');
+    icon.className = 'tree-icon';
+    icon.innerHTML = FILE_SVG;
+
     const span = document.createElement('span');
     span.className = 'file-name';
     span.textContent = entry.name;
+
+    row.appendChild(icon);
     row.appendChild(span);
+
     if (f.sync_status === 'dirty_local' || f.sync_status === 'conflict') {
       const dot = document.createElement('span');
       dot.className = 'dot ' + (f.sync_status === 'conflict' ? 'conflict' : 'dirty');
       dot.title = f.sync_status;
       row.appendChild(dot);
     }
+
+    const acts = document.createElement('span');
+    acts.className = 'row-actions';
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'row-btn';
+    moreBtn.title = 'Note options';
+    moreBtn.textContent = '⋯';
+    moreBtn.onclick = (e) => showContextMenu(e, fileMenuItems());
+    acts.appendChild(moreBtn);
+    row.appendChild(acts);
+
     container.appendChild(row);
   }
 }
@@ -765,7 +929,7 @@ function renderFileList() {
     return;
   }
   const tree = buildFolderTree(filtered);
-  renderTreeNode(list, tree, 0, q !== '');
+  renderTreeNode(list, tree, q !== '');
 }
 
 async function openNote(path) {
@@ -825,9 +989,10 @@ async function saveNote() {
   }
 }
 
-async function newNote() {
-  const path = prompt('Enter new note path (e.g. inbox/idea.md):');
-  if (!path) return;
+async function newNote(folderPrefix) {
+  const initial = folderPrefix ? folderPrefix.replace(/\/+$/, '') + '/' : '';
+  const path = prompt('Enter new note path (e.g. inbox/idea.md):', initial);
+  if (!path || path === initial) return;
   const norm = path.endsWith('.md') ? path : path + '.md';
   try {
     await api('/obsidian/api/note', {
@@ -844,23 +1009,29 @@ async function newNote() {
   }
 }
 
-async function deleteNote() {
-  if (!currentNote || !confirm('Delete ' + currentNote.path + '?')) return;
+async function deleteNoteByPath(path) {
+  if (!path || !confirm('Delete ' + path + '?')) return;
   try {
-    await api('/obsidian/api/note?path=' + encodeURIComponent(currentNote.path), {method: 'DELETE'});
-    toast('Deleted ' + currentNote.path);
-    currentNote = null;
-    isDirty = false;
-    document.getElementById('currentPath').textContent = 'Select a note';
-    document.getElementById('noteEmpty').style.display = 'block';
-    document.getElementById('notePanes').style.display = 'none';
-    document.getElementById('saveBtn').disabled = true;
-    document.getElementById('delBtn').disabled = true;
+    await api('/obsidian/api/note?path=' + encodeURIComponent(path), {method: 'DELETE'});
+    toast('Deleted ' + path);
+    if (currentNote && currentNote.path === path) {
+      currentNote = null;
+      isDirty = false;
+      document.getElementById('currentPath').textContent = 'Select a note';
+      document.getElementById('noteEmpty').style.display = 'block';
+      document.getElementById('notePanes').style.display = 'none';
+      document.getElementById('saveBtn').disabled = true;
+      document.getElementById('delBtn').disabled = true;
+    }
     await loadFiles();
     await loadStatus();
   } catch (e) {
     toast('Delete failed: ' + e.message);
   }
+}
+
+async function deleteNote() {
+  if (currentNote) await deleteNoteByPath(currentNote.path);
 }
 
 document.addEventListener('keydown', e => {

@@ -55,7 +55,7 @@ func TestObsidianDashboardFlow(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(body, "Obsidian Vault Board") {
 		t.Fatalf("expected dashboard HTML, got %d", rec.Code)
 	}
-	for _, needle := range []string{"buildFolderTree", "expandAllFolders", "collapseAllFolders"} {
+	for _, needle := range []string{"buildFolderTree", "expandAllFolders", "collapseAllFolders", "tree-children", "showContextMenu", "setSortMode"} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("expected dashboard HTML to contain %q", needle)
 		}
