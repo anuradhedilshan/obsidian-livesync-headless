@@ -18,8 +18,8 @@ Settings are resolved in strict order:
 | `--config` | — | `./data/config.yaml` | Path to YAML config file |
 | `--vault` | `LIVESYNC_VAULT_DIR` | `./vault` | Unencrypted local vault directory |
 | `--db` | `LIVESYNC_DB_PATH` | `./data/metadata.db` | SQLite metadata database path |
-| `--setup-uri` | `LIVESYNC_SETUP_URI` | `""` | Obsidian LiveSync Setup URI |
-| `--uri-passphrase` | `LIVESYNC_URI_PASSPHRASE` | `""` | Passphrase to decrypt Setup URI |
+| `--setup-uri` | `LIVESYNC_SETUP_URI` | `""` | Obsidian LiveSync Setup URI (decoded in memory to populate S3, crypto, chunking, and sync settings) |
+| `--uri-passphrase` | `LIVESYNC_URI_PASSPHRASE` | `""` | Passphrase to decrypt an encrypted Setup URI (defaults to `--passphrase` / `crypto.passphrase` if omitted) |
 | `--s3-endpoint` | `LIVESYNC_S3_ENDPOINT` | `""` | S3/R2 endpoint URL |
 | `--s3-region` | `LIVESYNC_S3_REGION` | `auto` | Region (`auto` for Cloudflare R2) |
 | `--s3-bucket` | `LIVESYNC_S3_BUCKET` | `""` | Bucket name |
@@ -56,6 +56,46 @@ Settings are resolved in strict order:
 |---|---|---|
 | `PORT` | `42617` | Public HTTP port inside Docker/Heroku (mapped to `--mcp-addr 0.0.0.0:$PORT`) |
 | `LIVESYNC_CONFIG_PATH` | `/app/data/config.yaml` | Config file path used by `entrypoint.sh` |
+
+---
+
+## Using Setup URI (`--setup-uri` / `LIVESYNC_SETUP_URI`)
+
+`--setup-uri` (or `LIVESYNC_SETUP_URI`) lets you bootstrap configuration directly from an Obsidian LiveSync Setup URI (`obsidian://setuplivesync?settings=...`) on any command (`config show`, `config validate`, `init`, `pull`, `push`, `sync`, `daemon`, etc.).
+
+- **In-memory resolution**: The URI is decoded at startup to populate S3/R2, E2EE/crypto, chunking, and sync settings for that run. The URI itself is never written to `config.yaml`.
+- **Supported formats**: Salted HKDF (`%$`, persistent or 7-day UTC time-bound), V1 encrypted, plain JSON, and unencrypted base64 JSON.
+- **Passphrase resolution order**: `--uri-passphrase` flag → `crypto.passphrase` (`--passphrase` / `LIVESYNC_PASSPHRASE` / `config.yaml`) → `LIVESYNC_URI_PASSPHRASE` env var (and `setup` prompts interactively if stdin is a TTY).
+- **Empty-password / unencrypted URIs**: Omit `--uri-passphrase` and `LIVESYNC_URI_PASSPHRASE`.
+
+### Environment Variable Examples
+
+```bash
+# Password-protected Setup URI
+export LIVESYNC_SETUP_URI='obsidian://setuplivesync?settings=...'
+export LIVESYNC_URI_PASSPHRASE='your-uri-passphrase'
+obsidian-headless-syncer config show
+
+# Empty-password or unencrypted Setup URI
+unset LIVESYNC_URI_PASSPHRASE
+export LIVESYNC_SETUP_URI='obsidian://setuplivesync?settings=...'
+obsidian-headless-syncer config show
+```
+
+### CLI Flag Examples
+
+```bash
+# Preview resolved config without saving to disk
+obsidian-headless-syncer config show \
+  --uri-passphrase "your-uri-passphrase" \
+  --setup-uri 'obsidian://setuplivesync?settings=...'
+
+# Decode and save extracted settings to config.yaml
+obsidian-headless-syncer setup --uri-passphrase "your-uri-passphrase" 'obsidian://setuplivesync?settings=...'
+
+# Or without a Setup URI passphrase:
+obsidian-headless-syncer setup 'obsidian://setuplivesync?settings=...'
+```
 
 ---
 

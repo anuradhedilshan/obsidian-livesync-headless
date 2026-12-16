@@ -75,6 +75,7 @@ Open `http://127.0.0.1:8765/obsidian/` in your browser while `daemon` is running
 
 ```bash
 export LIVESYNC_SETUP_URI='obsidian://setuplivesync?settings=...'
+# Omit LIVESYNC_URI_PASSPHRASE if your Setup URI was exported with an empty password
 export LIVESYNC_URI_PASSPHRASE="your-uri-passphrase"
 export LIVESYNC_MCP_AUTH_TOKEN="your-secret-token"
 
