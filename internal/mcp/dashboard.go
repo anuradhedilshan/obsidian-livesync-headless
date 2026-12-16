@@ -446,9 +446,15 @@ main{flex:1;min-height:0;display:flex}
 .sidebar{width:290px;min-width:220px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column}
 .sb-top{padding:10px;border-bottom:1px solid var(--border);display:flex;gap:6px}
 .sb-top input{flex:1;background:var(--code);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:7px;font-size:.85rem}
+.sb-tools{padding:5px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:.75rem;color:var(--muted)}
+button.sm{padding:2px 7px;font-size:.74rem;border-radius:5px}
 .file-list{flex:1;overflow-y:auto;padding:6px}
-.folder{margin-top:6px;padding:4px 8px;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-.file-item{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-radius:7px;cursor:pointer;font-size:.86rem;color:var(--text)}
+.tree-folder{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:7px;cursor:pointer;font-size:.84rem;font-weight:600;color:#cbd5e1;user-select:none}
+.tree-folder:hover{background:var(--panel2)}
+.tree-chev{display:inline-block;width:12px;text-align:center;font-size:.72rem;color:var(--muted);flex-shrink:0}
+.tree-fname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree-count{font-size:.72rem;color:var(--muted);font-weight:500}
+.file-item{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:.85rem;color:var(--text)}
 .file-item:hover{background:var(--panel2)}
 .file-item.active{background:#312e81;color:#fff}
 .file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -518,6 +524,13 @@ table.tbl th,table.tbl td{padding:8px 10px;border-bottom:1px solid var(--border)
       <div class="sb-top">
         <input id="fileFilter" type="text" placeholder="Search notes..." oninput="renderFileList()">
         <button onclick="newNote()" title="Create new markdown note">+ New</button>
+      </div>
+      <div class="sb-tools">
+        <span id="fileCount">0 notes</span>
+        <div style="display:flex;gap:4px">
+          <button type="button" class="ghost sm" onclick="expandAllFolders()" title="Expand all folders">Expand</button>
+          <button type="button" class="ghost sm" onclick="collapseAllFolders()" title="Collapse all folders">Collapse</button>
+        </div>
       </div>
       <div id="fileList" class="file-list"></div>
     </aside>
@@ -600,6 +613,39 @@ let currentNote = null;
 let viewMode = 'read';
 let isDirty = false;
 let logLines = [];
+let expandedFolders = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('obs_expanded_folders') || '[]');
+    return new Set(Array.isArray(saved) ? saved : []);
+  } catch (_) {
+    return new Set();
+  }
+})();
+
+function saveExpandedFolders() {
+  try { localStorage.setItem('obs_expanded_folders', JSON.stringify([...expandedFolders])); } catch (_) {}
+}
+
+function expandAncestors(path) {
+  const parts = path.split('/');
+  let cur = '';
+  for (let i = 0; i < parts.length - 1; i++) {
+    cur = cur ? cur + '/' + parts[i] : parts[i];
+    expandedFolders.add(cur);
+  }
+  saveExpandedFolders();
+}
+
+function expandAllFolders() {
+  for (const f of allFiles) expandAncestors(f.path);
+  renderFileList();
+}
+
+function collapseAllFolders() {
+  expandedFolders.clear();
+  saveExpandedFolders();
+  renderFileList();
+}
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -634,33 +680,68 @@ async function loadFiles() {
   renderFileList();
 }
 
-function renderFileList() {
-  const q = document.getElementById('fileFilter').value.trim().toLowerCase();
-  const list = document.getElementById('fileList');
-  list.innerHTML = '';
-  const filtered = allFiles.filter(f => !q || f.path.toLowerCase().includes(q));
-  if (!filtered.length) {
-    list.innerHTML = '<div style="padding:14px;color:var(--muted);font-size:.85rem">No matching notes.</div>';
-    return;
-  }
-  let lastDir = null;
-  for (const f of filtered) {
-    const idx = f.path.lastIndexOf('/');
-    const dir = idx >= 0 ? f.path.slice(0, idx) : '(root)';
-    const name = idx >= 0 ? f.path.slice(idx + 1) : f.path;
-    if (dir !== lastDir) {
-      const hdr = document.createElement('div');
-      hdr.className = 'folder';
-      hdr.textContent = dir;
-      list.appendChild(hdr);
-      lastDir = dir;
+function buildFolderTree(files) {
+  const root = { name: '', path: '', folders: {}, files: [], totalFiles: 0 };
+  for (const f of files) {
+    const parts = f.path.split('/');
+    let node = root;
+    let curPath = '';
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      curPath = curPath ? curPath + '/' + seg : seg;
+      if (!node.folders[seg]) {
+        node.folders[seg] = { name: seg, path: curPath, folders: {}, files: [], totalFiles: 0 };
+      }
+      node.totalFiles++;
+      node = node.folders[seg];
     }
+    node.totalFiles++;
+    node.files.push({ name: parts[parts.length - 1], file: f });
+  }
+  return root;
+}
+
+function renderTreeNode(container, node, depth, forceExpand) {
+  const folderNames = Object.keys(node.folders).sort((a, b) => a.localeCompare(b));
+  for (const fname of folderNames) {
+    const child = node.folders[fname];
+    const isOpen = forceExpand || expandedFolders.has(child.path);
+    const hdr = document.createElement('div');
+    hdr.className = 'tree-folder';
+    hdr.style.paddingLeft = (8 + depth * 14) + 'px';
+    hdr.onclick = () => {
+      if (expandedFolders.has(child.path)) expandedFolders.delete(child.path);
+      else expandedFolders.add(child.path);
+      saveExpandedFolders();
+      renderFileList();
+    };
+    const chev = document.createElement('span');
+    chev.className = 'tree-chev';
+    chev.textContent = isOpen ? '▾' : '▸';
+    const label = document.createElement('span');
+    label.className = 'tree-fname';
+    label.textContent = child.name;
+    const cnt = document.createElement('span');
+    cnt.className = 'tree-count';
+    cnt.textContent = child.totalFiles;
+    hdr.appendChild(chev);
+    hdr.appendChild(label);
+    hdr.appendChild(cnt);
+    container.appendChild(hdr);
+    if (isOpen) {
+      renderTreeNode(container, child, depth + 1, forceExpand);
+    }
+  }
+  const files = node.files.slice().sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of files) {
+    const f = entry.file;
     const row = document.createElement('div');
     row.className = 'file-item' + (currentNote && currentNote.path === f.path ? ' active' : '');
+    row.style.paddingLeft = (12 + depth * 14) + 'px';
     row.onclick = () => openNote(f.path);
     const span = document.createElement('span');
     span.className = 'file-name';
-    span.textContent = name;
+    span.textContent = entry.name;
     row.appendChild(span);
     if (f.sync_status === 'dirty_local' || f.sync_status === 'conflict') {
       const dot = document.createElement('span');
@@ -668,8 +749,23 @@ function renderFileList() {
       dot.title = f.sync_status;
       row.appendChild(dot);
     }
-    list.appendChild(row);
+    container.appendChild(row);
   }
+}
+
+function renderFileList() {
+  const q = document.getElementById('fileFilter').value.trim().toLowerCase();
+  const list = document.getElementById('fileList');
+  list.innerHTML = '';
+  const filtered = allFiles.filter(f => !q || f.path.toLowerCase().includes(q));
+  const countEl = document.getElementById('fileCount');
+  if (countEl) countEl.textContent = filtered.length + (filtered.length === 1 ? ' note' : ' notes');
+  if (!filtered.length) {
+    list.innerHTML = '<div style="padding:14px;color:var(--muted);font-size:.85rem">No matching notes.</div>';
+    return;
+  }
+  const tree = buildFolderTree(filtered);
+  renderTreeNode(list, tree, 0, q !== '');
 }
 
 async function openNote(path) {
@@ -677,6 +773,7 @@ async function openNote(path) {
   const data = await api('/obsidian/api/note?path=' + encodeURIComponent(path));
   currentNote = data;
   isDirty = false;
+  expandAncestors(data.path);
   document.getElementById('currentPath').textContent = data.path;
   document.getElementById('dirtyBadge').style.display = 'none';
   document.getElementById('noteEmpty').style.display = 'none';

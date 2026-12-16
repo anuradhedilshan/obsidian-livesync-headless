@@ -51,8 +51,14 @@ func TestObsidianDashboardFlow(t *testing.T) {
 	req.AddCookie(sess)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Obsidian Vault Board") {
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "Obsidian Vault Board") {
 		t.Fatalf("expected dashboard HTML, got %d", rec.Code)
+	}
+	for _, needle := range []string{"buildFolderTree", "expandAllFolders", "collapseAllFolders"} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("expected dashboard HTML to contain %q", needle)
+		}
 	}
 
 	// 5. Create note via POST /obsidian/api/note
