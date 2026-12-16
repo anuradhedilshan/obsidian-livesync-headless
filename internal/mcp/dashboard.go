@@ -3,7 +3,9 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +28,7 @@ func (s *Server) registerDashboardRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/obsidian/logout", s.handleDashboardLogout)
 	mux.HandleFunc("/obsidian/api/files", s.requireDashboardAuth(s.handleDashboardFiles))
 	mux.HandleFunc("/obsidian/api/note", s.requireDashboardAuth(s.handleDashboardNote))
+	mux.HandleFunc("/obsidian/api/raw", s.requireDashboardAuth(s.handleDashboardRaw))
 	mux.HandleFunc("/obsidian/api/status", s.requireDashboardAuth(s.handleDashboardStatus))
 	mux.HandleFunc("/obsidian/api/sync", s.requireDashboardAuth(s.handleDashboardSync))
 	mux.HandleFunc("/obsidian/api/logs", s.requireDashboardAuth(s.handleDashboardLogs))
@@ -237,6 +240,34 @@ func (s *Server) handleDashboardNote(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) handleDashboardRaw(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	relPath := s.engine.VaultFS().NormalizeRelPath(r.URL.Query().Get("path"))
+	if relPath == "" {
+		http.Error(w, "path is required", http.StatusBadRequest)
+		return
+	}
+	raw, _, err := s.engine.VaultFS().ReadFile(relPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(relPath)))
+	if ct == "" {
+		ct = http.DetectContentType(raw)
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if strings.Contains(strings.ToLower(ct), "svg") {
+		w.Header().Set("Content-Security-Policy", "sandbox")
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func (s *Server) saveVaultNote(relPath string, raw []byte) (string, error) {
@@ -494,6 +525,12 @@ button.sm{padding:2px 7px;font-size:.74rem;border-radius:5px}
 .pane-preview blockquote{border-left:3px solid var(--accent);margin:10px 0;padding:4px 14px;color:var(--muted);background:#0f172a}
 .pane-preview table{border-collapse:collapse;width:100%;margin:12px 0}
 .pane-preview th,.pane-preview td{border:1px solid var(--border);padding:6px 10px;text-align:left}
+.pane-preview img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);margin:6px 0}
+.image-viewer{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;overflow:auto;background:var(--code)}
+.image-viewer img{max-width:100%;max-height:72vh;object-fit:contain;border-radius:8px;border:1px solid var(--border);background:repeating-conic-gradient(#1e293b 0% 25%,#0f172a 0% 50%) 50%/16px 16px}
+.image-meta{display:flex;align-items:center;gap:12px;font-size:.82rem;color:var(--muted)}
+.image-meta a{color:#818cf8;text-decoration:none}
+.image-meta a:hover{text-decoration:underline}
 .empty{margin:auto;text-align:center;color:var(--muted);padding:24px}
 /* Status & Logs */
 .panel-scroll{flex:1;overflow-y:auto;padding:20px;max-width:1200px;margin:0 auto;width:100%}
@@ -571,6 +608,14 @@ table.tbl th,table.tbl td{padding:8px 10px;border-bottom:1px solid var(--border)
         </div>
       </div>
       <div id="noteEmpty" class="empty">Select a Markdown note from the left sidebar or click <strong>+ New</strong> to create one.</div>
+      <div id="imageViewer" class="image-viewer" style="display:none">
+        <img id="imagePreview" alt="">
+        <div class="image-meta">
+          <span id="imageDims"></span>
+          <a id="imageRawLink" href="#" target="_blank" rel="noopener noreferrer">Open raw</a>
+          <a id="imageDownloadLink" href="#" download>Download</a>
+        </div>
+      </div>
       <div id="notePanes" class="panes" style="display:none">
         <div id="paneEdit" class="pane-edit" style="display:none">
           <textarea id="noteEditor" spellcheck="false" oninput="onEditorInput()"></textarea>
@@ -650,6 +695,20 @@ const CHEV_SVG = '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" st
 const FOLDER_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const FOLDER_OPEN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg>';
 const FILE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+const IMAGE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+
+function isImagePath(p) {
+  return /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i.test(p || '');
+}
+
+function resolveAssetURL(target) {
+  const clean = (target || '').split('#')[0].trim();
+  if (/^https?:\/\//i.test(clean)) return clean;
+  const lower = clean.toLowerCase();
+  const match = allFiles.find(f => f.path.toLowerCase() === lower || f.path.toLowerCase().endsWith('/' + lower));
+  const resolved = match ? match.path : clean;
+  return '/obsidian/api/raw?path=' + encodeURIComponent(resolved);
+}
 
 (function initSortSelect() {
   const sel = document.getElementById('sortMode');
@@ -872,7 +931,17 @@ function renderTreeNode(container, node, forceExpand) {
     row.className = 'file-item' + (currentNote && currentNote.path === f.path ? ' active' : '');
     row.onclick = () => openNote(f.path);
 
-    const fileMenuItems = () => [
+    const isImg = isImagePath(f.path);
+    const fileMenuItems = () => isImg ? [
+      { label: 'View image', action: () => openNote(f.path) },
+      { label: 'Open raw', action: () => window.open('/obsidian/api/raw?path=' + encodeURIComponent(f.path), '_blank') },
+      { label: 'Copy path', action: () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(f.path).then(() => toast('Copied ' + f.path));
+        else toast(f.path);
+      }},
+      { sep: true },
+      { label: 'Delete image', danger: true, action: () => deleteNoteByPath(f.path) }
+    ] : [
       { label: 'Open in Read', action: () => { setMode('read'); openNote(f.path); } },
       { label: 'Open in Edit', action: () => { setMode('edit'); openNote(f.path); } },
       { label: 'Copy path', action: () => {
@@ -886,7 +955,7 @@ function renderTreeNode(container, node, forceExpand) {
 
     const icon = document.createElement('span');
     icon.className = 'tree-icon';
-    icon.innerHTML = FILE_SVG;
+    icon.innerHTML = isImg ? IMAGE_SVG : FILE_SVG;
 
     const span = document.createElement('span');
     span.className = 'file-name';
@@ -934,6 +1003,35 @@ function renderFileList() {
 
 async function openNote(path) {
   if (isDirty && !confirm('Discard unsaved changes in ' + currentNote.path + '?')) return;
+  if (isImagePath(path)) {
+    currentNote = { path, is_image: true };
+    isDirty = false;
+    expandAncestors(path);
+    const rawUrl = '/obsidian/api/raw?path=' + encodeURIComponent(path);
+    document.getElementById('currentPath').textContent = path;
+    document.getElementById('dirtyBadge').style.display = 'none';
+    document.getElementById('noteEmpty').style.display = 'none';
+    document.getElementById('notePanes').style.display = 'none';
+    document.getElementById('imageViewer').style.display = 'flex';
+    const img = document.getElementById('imagePreview');
+    const dims = document.getElementById('imageDims');
+    dims.textContent = 'Loading...';
+    img.onload = () => {
+      const fmeta = allFiles.find(f => f.path === path);
+      const sz = fmeta && fmeta.size ? ' · ' + (fmeta.size >= 1024 ? (fmeta.size / 1024).toFixed(1) + ' KB' : fmeta.size + ' B') : '';
+      dims.textContent = img.naturalWidth + ' × ' + img.naturalHeight + sz;
+    };
+    img.onerror = () => { dims.textContent = 'Failed to load image'; };
+    img.src = rawUrl;
+    img.alt = path;
+    document.getElementById('imageRawLink').href = rawUrl;
+    document.getElementById('imageDownloadLink').href = rawUrl;
+    document.getElementById('imageDownloadLink').download = path.split('/').pop();
+    document.getElementById('saveBtn').disabled = true;
+    document.getElementById('delBtn').disabled = false;
+    renderFileList();
+    return;
+  }
   const data = await api('/obsidian/api/note?path=' + encodeURIComponent(path));
   currentNote = data;
   isDirty = false;
@@ -941,6 +1039,7 @@ async function openNote(path) {
   document.getElementById('currentPath').textContent = data.path;
   document.getElementById('dirtyBadge').style.display = 'none';
   document.getElementById('noteEmpty').style.display = 'none';
+  document.getElementById('imageViewer').style.display = 'none';
   document.getElementById('notePanes').style.display = 'flex';
   document.getElementById('noteEditor').value = data.content || '';
   document.getElementById('saveBtn').disabled = false;
@@ -1019,6 +1118,7 @@ async function deleteNoteByPath(path) {
       isDirty = false;
       document.getElementById('currentPath').textContent = 'Select a note';
       document.getElementById('noteEmpty').style.display = 'block';
+      document.getElementById('imageViewer').style.display = 'none';
       document.getElementById('notePanes').style.display = 'none';
       document.getElementById('saveBtn').disabled = true;
       document.getElementById('delBtn').disabled = true;
@@ -1055,7 +1155,13 @@ function renderPreview() {
     s = s.replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>');
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+    s = s.replace(/\~\~([^~]+)\~\~/g, '<del>$1</del>');
+    s = s.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, opt) => {
+      const w = opt && /^\d+$/.test(opt.trim()) ? ' style="max-width:' + opt.trim() + 'px"' : '';
+      return '<img src="' + esc(resolveAssetURL(target)) + '" alt="' + esc(opt || target) + '"' + w + '>';
+    });
+    s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) =>
+      '<img src="' + esc(resolveAssetURL(src)) + '" alt="' + alt + '">');
     s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) =>
       '<span class="wikilink" data-target="' + target + '">' + (alias || target) + '</span>');
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');

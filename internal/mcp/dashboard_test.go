@@ -55,7 +55,7 @@ func TestObsidianDashboardFlow(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(body, "Obsidian Vault Board") {
 		t.Fatalf("expected dashboard HTML, got %d", rec.Code)
 	}
-	for _, needle := range []string{"buildFolderTree", "expandAllFolders", "collapseAllFolders", "tree-children", "showContextMenu", "setSortMode"} {
+	for _, needle := range []string{"buildFolderTree", "expandAllFolders", "collapseAllFolders", "tree-children", "showContextMenu", "setSortMode", "imageViewer", "isImagePath"} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("expected dashboard HTML to contain %q", needle)
 		}
@@ -96,6 +96,21 @@ func TestObsidianDashboardFlow(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "# Hello") {
 		t.Fatalf("expected note content, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 7b. Raw asset endpoint /obsidian/api/raw requires auth and serves file bytes
+	req = httptest.NewRequest(http.MethodGet, "/obsidian/api/raw?path=notes/hello.md", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on unauthenticated /obsidian/api/raw, got %d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/obsidian/api/raw?path=notes/hello.md", nil)
+	req.AddCookie(sess)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "# Hello") {
+		t.Fatalf("expected raw file content, got %d %s", rec.Code, rec.Body.String())
 	}
 
 	// 8. Stale expected_hash returns 409 Conflict
